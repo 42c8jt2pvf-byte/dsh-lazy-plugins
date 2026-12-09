@@ -1,0 +1,14 @@
+dsh-lazy-plugins — GPL-3.0-or-later
+
+Copyright (C) 2026 the dsh-lazy-plugins authors.
+
+本仓库的代码以 GPL-3.0-or-later 授权，全文见根目录 LICENSE。
+
+第三方组件与素材（不随本文授权，各自按其许可使用）：
+
+1. bge-small-zh / bge-small-zh-v1.5（int8 与 fp32 ONNX），BAAI 发布，MIT License。
+   仅作为可选的本地 embedding 引擎随包分发；缺失时插件回落到 BM25，功能不受影响。
+2. tokenizer.json / vocab.txt —— 上述模型的配套分词资源，同样随 BAAI 的 MIT 许可。
+3. onnxruntime-node / onnxruntime-common —— Microsoft，MIT License。
+4. 市场索引、描述侧车、社区 tags、领域库等运行时数据由 dsh-market 仓库生成，
+   抓取自公开的 npm/GitHub 元数据；不随本仓库分发，仅运行时拉取。

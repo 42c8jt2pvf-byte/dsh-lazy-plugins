@@ -1,0 +1,12 @@
+# Local model files (bge-small-zh ONNX, ~114 MB) are not published.
+# Drop them into models/ to enable local embedding fusion; without them the
+# plugin falls back to lexical ranking and says so in `advise`.
+models/
+
+# Scratch copies kept during development.
+*.bak
+*.pre-*.bak
+
+node_modules/
+.DS_Store
+*.log
