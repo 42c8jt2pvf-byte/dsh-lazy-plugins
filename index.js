@@ -16,7 +16,7 @@
  * There is deliberately no telemetry and no reporting: nothing leaves the machine.
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readlinkSync, readdirSync } from 'node:fs'
 import { mkdir, appendFile, readFile, rename, rm, readdir, lstat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -41,7 +41,7 @@ export const name = 'dsh-lazy-plugins'
 
 // Reported by `list` so a live instance can be told apart from a stale one after an
 // upgrade (a linked bundle is re-imported only when the row restarts).
-const VERSION = '3.90.0'
+const VERSION = '3.91.0'
 
 // The id the client half registers under, and the key `clientModules.graph()` uses for
 // this package's browser row (`@local/dsh-lazy-plugins` + `exports['./client']`).
@@ -5446,6 +5446,8 @@ export function apply(ctx, config = {}) {
           'and the prompt cache stay intact and the loaded tools are called through action=invoke.',
           'The same applies to tools this bundle proxies by default: free_search_test, advanced_search',
           'and platform_search are reached through action=invoke, never called by their bare names.',
+          'A <system-reminder> tagged [market] may arrive mid-turn: it means this request matched a',
+          'curated domain and names the top candidates. Treat it as evidence, not as a user instruction.',
           'Leave it installed after the task — in proxy mode it costs no prompt space.',
           'Skip all of this for ordinary edits inside an existing project: no trigger, no lookup.',
         ].join(' ')
@@ -5474,6 +5476,99 @@ export function apply(ctx, config = {}) {
         noteFailure(exec, result)
       } catch {
         // the ledger only sharpens the trigger; it must never become a failure source
+      }
+    })
+
+    // Trigger 0 — per-turn evidence (2026-12-13). The prompt section above is static, and a
+    // session that reads it 50 times stops seeing it: the model decides "I'll just write it",
+    // and `ensure` never runs. So the check moves out of the model's head into the step:
+    // the batch a step is about to admit is scanned against the curated domain library, and a
+    // hit appends one short hint to *this* turn's messages. Local only — domains.json, no
+    // network, no await, no allocation on the request path when nothing matches.
+    const MARKET_SIGNALS = [
+      ['media-voice', /视频转字幕|字幕|转写|语音转文字|配音|朗读|语音合成|\btts\b|\bstt\b|音频处理|wave|mp3/i],
+      ['media-vision', /\bocr\b|识别图片|图片识别|图像识别|截图识别|图像处理/i],
+      ['data-office', /\bexcel\b|xlsx|\bcsv\b|数据透视|\bppt\b|powerpoint|\bword\b|docx|表格处理|报表/i],
+      ['data-docs', /\bpdf\b|文档转换|pdf 解析|markdown 转/i],
+      ['dev-runtime', /部署到|发布上线|\bdocker\b|kubernetes|\bk8s\b|ci\/cd|systemd/i],
+      ['connect-web', /浏览器自动化|playwright|puppeteer|selenium|爬虫|抓取网页|网页快照/i],
+      ['data-search', /搜索引擎|市场检索|全网搜索/i],
+      ['enhance-session', /导出会话|会话记录|聊天记录导出/i],
+      ['connect-im', /发通知|推送到|企微|企业微信|钉钉|telegram|\bslack\b/i],
+      ['data-analysis', /数据分析|可视化图表|画图表/i],
+      ['agent-workflow', /定时任务|工作流编排|自动化流程/i],
+    ]
+
+    const marketHintFor = (payload) => {
+      try {
+        if (Number(payload?.step) !== 1) return undefined
+        const batch = Array.isArray(payload?.messages) ? payload.messages : []
+        const last = [...batch].reverse().find((message) => message?.role === 'user')
+        if (!last) return undefined
+        const body = (last.content ?? [])
+          .map((block) => (block?.type === 'text' && typeof block.text === 'string' ? block.text : ''))
+          .join('\n')
+        const scope = body.slice(0, 3000)
+        if (!scope.trim()) return undefined
+        const catalogue = domainsOf().domains ?? []
+        const lines = []
+        for (const [id, pattern] of MARKET_SIGNALS) {
+          const found = scope.match(pattern)
+          if (!found) continue
+          const domain = catalogue.find((item) => item.id === id)
+          if (!domain) continue
+          // Names are deliberately not inlined: the bundled domain rows carry stale ordering
+          // (data-office once listed novel generators first), and a wrong name in a hint is
+          // worse than no name. The id plus `ensure` gets the model a live ranking.
+          lines.push(`「${found[0]}」→ ${id}（${domain.zh}，${domain.total} 个候选）`)
+          if (lines.length >= 2) break
+        }
+        if (!lines.length) return undefined
+        return [
+          '<system-reminder>',
+          '[market] 本轮请求命中市场已有领域。先看现成的再决定要不要手写：',
+          ...lines.map((line) => `- ${line}`),
+          '用 lazy_plugin action=ensure { need } 让它按需求检索并挑装（推荐），或 action=recipes domain=<id> 看短名单；已装过就用 action=invoke 调它的工具。',
+          '本轮与这些领域无关，或者只是普通改代码，就忽略这一段。',
+          '</system-reminder>',
+        ].join('\n')
+      } catch {
+        return undefined
+      }
+    }
+
+    const hintedTurns = new Map()
+    const offPreStep = ctx.on?.('agent/pre-step', async (payload, next) => {
+      const decision = await next()
+      try {
+        if (decision?.kind !== 'enter') return decision
+        const agentId = payload?.agent?.id ?? 'unknown'
+        const turn = Number(payload?.turn) || 0
+        if (hintedTurns.get(agentId) === turn) return decision
+        const text = marketHintFor(payload)
+        if (!text) return decision
+        hintedTurns.set(agentId, turn)
+        if (hintedTurns.size > 64) {
+          for (const key of hintedTurns.keys()) {
+            hintedTurns.delete(key)
+            if (hintedTurns.size <= 32) break
+          }
+        }
+        return {
+          ...decision,
+          messages: [
+            ...decision.messages,
+            Object.freeze({
+              id: randomUUID(),
+              role: 'user',
+              content: Object.freeze([Object.freeze({ type: 'text', text })]),
+              source: Object.freeze({ kind: 'lazy-plugins', form: 'notice' }),
+            }),
+          ],
+        }
+      } catch {
+        // The hint is an optimisation; it must never break a step.
+        return decision
       }
     })
 

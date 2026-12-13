@@ -68,7 +68,7 @@ dsh plugin --profile desktop add link:/path/to/dsh-lazy-plugins
 |---|---|---|
 | `defaultActivate` | `proxy` | `load` 的默认激活方式 |
 | `autoSelectScore` / `autoSelectMargin` | `28` / `1.35` | 自动安装的门槛与领先倍数 |
-| `judgeMode` / `judgeMinConfidence` | `llm` / `0.7` | LLM 裁决开关与置信度门槛（失败上下文 0.55） |
+| `judgeMode` / `judgeMinConfidence` | `llm` / `0.65` | LLM 裁决开关与置信度门槛（失败上下文 0.55） |
 | `fusionSearch` | `true` | BM25 与本地 embedding 的 RRF 融合（见实测） |
 | `detail` 默认档 | `summary` | `names` / `summary` / `full`，见[分页](#分页)与响应体积 |
 | `riskGate` | `report` | `report` 只报告 / `auto` 拦 high / `off` 不评估 |
@@ -82,7 +82,8 @@ dsh plugin --profile desktop add link:/path/to/dsh-lazy-plugins
 ## 工作原理
 
 1. **入口只有一个工具**。`lazy_plugin` 常驻，细节写在 `skills/lazy-plugins/SKILL.md`，模型需要时才加载（渐进披露）。
-2. **提示词里常驻一段约 90 tokens 的提醒**：能力缺口（视频/文案/图像/语音/PDF/表格/翻译/导出/数据库/部署）先去市场找，**普通改代码不要翻**。
+2. **提示词里常驻一段约 110 tokens 的提醒**：能力缺口（视频/文案/图像/语音/PDF/表格/翻译/导出/数据库/部署）先去市场找，**普通改代码不要翻**。
+   另加一条**每轮证据**：`agent/pre-step` 扫本轮首条用户消息，命中 31 个领域词表就给本轮追加一段 `[market]` 提示（领域 + 候选总数，零网络）。静态提示读到第 50 遍会变墙纸，证据不会。
 3. **proxy 不破坏缓存**。`load` 后用 `tools.restrict({ deny })` 把新工具移出模型视野，`invoke` 在宿主作用域执行——工具面与提示词前缀都不变。
 4. **三份目录互不阻塞**：格式 1 索引（搜索/engines）、install-facts 差分（installable）、社区 tags + 领域库。任何一份拉不到只是少一点信号，动作不失败。
 5. **写操作串行**。所有 profile 变更走同一条 `profileWrite` 链；安装结果不是 `applied`/`restart-required` 就回滚。

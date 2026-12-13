@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-lazy-plugins",
-  "version": "3.90.0",
+  "version": "3.91.0",
   "private": true,
   "type": "module",
   "description": "按需加载市场插件：一句话需求自动挑装、proxy 隐藏工具保持提示词缓存、已装插件也可纳入按需（adopt）、过期版本一键更新。",
