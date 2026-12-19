@@ -169,4 +169,4 @@ dsh plugin --profile desktop add link:/path/to/dsh-lazy-plugins
 
 ## 许可
 
-GPL-3.0-or-later（详见仓库根 `LICENSE`）。
+Apache-2.0（详见仓库根 `LICENSE`）。
